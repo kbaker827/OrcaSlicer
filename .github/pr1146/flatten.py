@@ -7,7 +7,7 @@ for sub in ("machine", "process", "filament"):
     d = os.path.join(root, sub)
     for f in os.listdir(d):
         if f.endswith(".json"):
-            j = json.load(open(os.path.join(d, f), encoding="utf-8"))
+            j = json.load(open(os.path.join(d, f), encoding="utf-8-sig"))
             idx[(sub, j.get("name"))] = j
 
 def flat(sub, name):
