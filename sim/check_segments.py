@@ -12,13 +12,17 @@ from collections import defaultdict
 
 SEG_LEN = 10.0
 MARGIN = 0.8
-SKIP_FEATURES = ("tower", "skirt", "brim", "purge", "flush")
+SKIP_FEATURES = ("tower", "skirt", "brim", "purge", "flush", "custom")
+POLY = re.compile(r"POLYGON=\[(.*)\]")
 WORD = re.compile(r"([A-Z])(-?\d*\.?\d+)")
 
 def parse_moves(path):
     tool, absolute_e, absolute_xy = 0, False, True
     x = y = e = 0.0
     feature = ""
+    in_object = False
+    has_markers = False
+    object_min_x = None
     tools_seen = []
     moves = []  # (x0, y0, x1, y1, de, tool)
     with open(path, encoding="utf-8", errors="replace") as f:
@@ -30,6 +34,18 @@ def parse_moves(path):
             if not line:
                 continue
             cmd = line.split()[0]
+            if cmd == "EXCLUDE_OBJECT_DEFINE":
+                m = POLY.search(line)
+                if m:
+                    xs = [float(v) for v in re.findall(r"\[(-?[\d.]+),", m.group(1))]
+                    object_min_x = min(xs) if object_min_x is None else min(object_min_x, min(xs))
+                continue
+            if cmd == "EXCLUDE_OBJECT_START":
+                in_object = has_markers = True
+                continue
+            if cmd == "EXCLUDE_OBJECT_END":
+                in_object = False
+                continue
             if re.fullmatch(r"T\d+", cmd):
                 tool = int(cmd[1:])
                 tools_seen.append(tool)
@@ -55,17 +71,19 @@ def parse_moves(path):
                     de = ev - e if absolute_e else ev
                     e = ev if absolute_e else e + ev
                 if de > 0 and (nx != x or ny != y) and not any(s in feature for s in SKIP_FEATURES):
-                    moves.append((x, y, nx, ny, de, tool))
+                    moves.append((x, y, nx, ny, de, tool, in_object))
                 x, y = nx, ny
-    return moves, tools_seen
+    if has_markers:
+        moves = [m for m in moves if m[6]]
+    return [m[:6] for m in moves], tools_seen, object_min_x
 
 def main(path, expected_csv):
     expected = [int(t) for t in expected_csv.split(",")]
-    moves, tools_seen = parse_moves(path)
+    moves, tools_seen, object_min_x = parse_moves(path)
     if not moves:
         print("FAIL: no object extrusion moves found")
         return 1
-    min_x = min(min(m[0], m[2]) for m in moves)
+    min_x = object_min_x if object_min_x is not None else min(min(m[0], m[2]) for m in moves)
     max_x = max(max(m[0], m[2]) for m in moves)
     print(f"Object X extent {min_x:.2f} .. {max_x:.2f} ({max_x - min_x:.2f} mm)")
     print(f"Tool changes in file: {len(tools_seen)}; tools used: {sorted(set(tools_seen))}")
