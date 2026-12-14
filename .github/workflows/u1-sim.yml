@@ -49,6 +49,15 @@ jobs:
             fi
             echo "::endgroup::"
           done
+          for g in sim/gcode/*.mustfail; do
+            if python klipper/klippy/klippy.py sim/u1_sim.cfg -i "$g" -o /dev/null \
+                 -d klipper/out/klipper.dict -l "sim-$(basename "$g").log"; then
+              echo "negative test $(basename "$g"): accepted, simulator is not checking limits"; status=1
+            else
+              echo "negative test $(basename "$g"): rejected as expected"
+              grep -m1 -iE 'out of range' "sim-$(basename "$g").log" || true
+            fi
+          done
           exit $status
 
       - uses: actions/upload-artifact@v4
