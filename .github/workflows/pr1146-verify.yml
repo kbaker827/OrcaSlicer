@@ -36,7 +36,7 @@ jobs:
             app=$PWD/$side/squashfs-root/AppRun
             for c in "stock||" "support_type_bogus|support_type|bogus" "enable_support_maybe|enable_support|maybe"; do
               IFS='|' read -r name key val <<< "$c"
-              xvfb-run -a .github/pr1146/run.sh $side "$app" "$name" "$key" "$val" || true
+              xvfb-run -a bash .github/pr1146/run.sh $side "$app" "$name" "$key" "$val" || true
             done
           done 2>&1 | tee summary.txt
       - uses: actions/upload-artifact@v4
