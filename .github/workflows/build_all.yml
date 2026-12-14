@@ -30,10 +30,6 @@ jobs:
           # Deprecate 20.04appimage
           # - os: ubuntu-20.04
           - os: ubuntu-24.04
-          - os: windows-2022
-          # macOS 15 Sequoia (Darwin 24.x). Do not use macos-latest; pin the image.
-          - os: macos-15
-            arch: arm64
     uses: ./.github/workflows/build_check_cache.yml
     with:
       os: ${{ matrix.os }}
@@ -42,7 +38,7 @@ jobs:
     secrets: inherit
   flatpak:
     name: "Flatpak"
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.build-deps-only }}
+    if: false
     concurrency:
       group: flatpak-${{ matrix.variant.arch }}-${{ github.ref }}
       cancel-in-progress: false

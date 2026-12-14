@@ -1,0 +1,46 @@
+name: PR 1146 verify
+on:
+  push:
+    branches: [ci/pr1146-verify]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch profiles submodule
+        run: git submodule update --init --depth 1 submodules/Profiles
+      - name: Get binaries
+        id: bins
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rid=$(tr -d ' \n' < .github/pr1146/run-id)
+          if [ -z "$rid" ]; then echo "no run id yet"; echo "skip=1" >> $GITHUB_OUTPUT; exit 0; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-3-0t64 libwebkit2gtk-4.1-0 libegl1 libgl1 libglu1-mesa libgstreamer-plugins-base1.0-0 libfuse2t64 xvfb > /dev/null
+          mkdir -p before after
+          gh release download v2.4.2 -R Snapmaker/OrcaSlicer -p 'Snapmaker_Orca_Linux_ubuntu_2404_V2.4.2.AppImage' -D before
+          gh run download "$rid" -R ${{ github.repository }} -p 'Snapmaker_Orca_Linux_ubuntu_2404*' -D after
+          for d in before after; do (cd $d && f=$(find . -name '*.AppImage' | head -1) && chmod +x "$f" && "$f" --appimage-extract > /dev/null && ls squashfs-root | head -20); done
+      - name: Before (v2.4.2 release) vs after (this branch)
+        if: steps.bins.outputs.skip != '1'
+        run: |
+          python3 .github/pr1146/flatten.py submodules/Profiles/Snapmaker prof
+          mkdir -p work && python3 .github/pr1146/cube.py work/cube.stl
+          for side in before after; do
+            app=$PWD/$side/squashfs-root/AppRun
+            for c in "stock||" "support_type_bogus|support_type|bogus" "enable_support_maybe|enable_support|maybe"; do
+              IFS='|' read -r name key val <<< "$c"
+              xvfb-run -a .github/pr1146/run.sh $side "$app" "$name" "$key" "$val" || true
+            done
+          done 2>&1 | tee summary.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr1146-verify
+          path: |
+            summary.txt
+            work/
