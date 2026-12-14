@@ -1,0 +1,58 @@
+name: U1 batch-mode simulation
+
+on:
+  push:
+    branches: [ci/u1-sim]
+
+jobs:
+  simulate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Klipper
+        run: |
+          git clone --depth 1 https://github.com/Klipper3d/klipper.git klipper
+          git -C klipper log -1 --format='Klipper %H (%cs)'
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-avr avr-libc binutils-avr
+          pip install -q -r klipper/scripts/klippy-requirements.txt
+
+      - name: Build batch-mode MCU dictionary (atmega2560)
+        working-directory: klipper
+        run: |
+          cp test/configs/atmega2560.config .config
+          make olddefconfig >/dev/null
+          make -j4 >/dev/null
+          ls -l out/klipper.dict
+
+      - name: Run G-code through the simulated U1
+        run: |
+          set -o pipefail
+          status=0
+          for g in sim/gcode/*.gcode; do
+            name=$(basename "$g" .gcode)
+            echo "::group::$name"
+            python sim/make_stubs.py "$g" sim/stubs.cfg
+            if python klipper/klippy/klippy.py sim/u1_sim.cfg -i "$g" -o /dev/null \
+                 -d klipper/out/klipper.dict -l "sim-$name.log"; then
+              echo "klippy: processed every line without error"
+            else
+              echo "klippy: FAILED"; status=1
+            fi
+            grep -E '^(!!|Error|Move out of range|sim: tool)' "sim-$name.log" | sort | uniq -c || true
+            if [ -f "sim/gcode/$name.expected" ]; then
+              python sim/check_segments.py "$g" "$(cat sim/gcode/$name.expected)" || status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: u1-sim-logs
+          path: sim-*.log
